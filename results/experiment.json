@@ -1,0 +1,17 @@
+{
+  "created_utc": "2026-07-21T21:56:43.577461+00:00",
+  "python": "3.13.1",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "parameters": {
+    "profile": "paper",
+    "datasets": "breast_cancer,wine,digits,synthetic_hd",
+    "output": "results",
+    "seed": 42,
+    "hikers": 10,
+    "iterations": 10,
+    "folds": 3,
+    "runs": 5,
+    "perturbations": 1,
+    "verbose": false
+  }
+}

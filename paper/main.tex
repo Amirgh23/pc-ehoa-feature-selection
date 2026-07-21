@@ -1,0 +1,207 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[a4paper,margin=1.65cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{url}
+
+\definecolor{linkblue}{HTML}{1D4ED8}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=linkblue,
+  citecolor=linkblue,
+  urlcolor=linkblue,
+  pdftitle={PC-EHOA: Perturbation-Consensus Enhanced Hiking Optimization for Risk-Aware Feature Selection},
+  pdfauthor={Amirreza Ghaffarian},
+  pdfsubject={Reproducible feature-selection research},
+  pdfkeywords={EHOA, feature selection, robustness, stability, entropy-gated consensus}
+}
+\setlength{\columnsep}{0.55cm}
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0.15em}
+\newcommand{\method}{PC-EHOA}
+\newcommand{\riskmethod}{Risk-EHOA}
+
+\title{\textbf{PC-EHOA: Perturbation-Consensus Enhanced Hiking Optimization for Risk-Aware Feature Selection}\\
+\large An Exploratory Reproducible Study}
+\author{\textbf{Amirreza Ghaffarian}\\
+Independent Researcher, Mashhad, Iran\\
+\href{https://github.com/Amirgh23}{github.com/Amirgh23}}
+\date{July 22, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Wrapper feature selectors commonly optimize mean cross-validation accuracy, although the selected subset may be brittle under small measurement changes or resampling. This paper introduces Perturbation-Consensus Enhanced Hiking Optimization (\method), a binary EHOA extension with two coupled mechanisms. First, a risk-aware objective evaluates each subset in clean, Gaussian-noise, and missing-at-random validation environments and optimizes a lower-confidence surrogate of balanced accuracy together with sparsity and redundancy. Second, an entropy-gated elite consensus estimates feature-wise Bernoulli probabilities from elite masks and attracts the search only on low-entropy, high-agreement dimensions. A moving consensus archive provides near-optimal deterministic decoding. We implement the method with leakage-safe preprocessing and compare it against all features, a mutual-information filter, EHOA, and a risk-objective ablation on three public datasets and one high-dimensional synthetic dataset, using five paired seeds. Across 20 dataset-seed pairs, \method{} improved perturbed held-out balanced accuracy over EHOA by 0.29 percentage points on average (0.9018 versus 0.8989), but the paired Wilcoxon test was not significant ($p=0.409$). The effect was positive on three datasets and negative on Digits; cross-run subset stability also did not improve consistently. These mixed results establish the mechanism and its reproducible evaluation while rejecting a claim of universal superiority. The code, exact masks, run-level results, figures, and manuscript sources are released as a public research artifact.
+\end{abstract}
+
+\noindent\textbf{Keywords:} feature selection; swarm intelligence; hiking optimization algorithm; robustness; stability; uncertainty; reproducible research
+
+\section{Introduction}
+Feature selection reduces statistical and computational burden while retaining variables that support prediction or interpretation \cite{guyon2003introduction}. In wrapper methods, a binary subset is evaluated by repeatedly fitting a downstream learner. This can capture interactions that filters miss, but it also creates a noisy combinatorial objective: a subset that wins on one split may change after resampling, minor measurement noise, or missing values. In scientific settings, such instability matters because selected variables may be interpreted as candidate mechanisms or biomarkers \cite{nogueira2018stability}.
+
+The Enhanced Hiking Optimization Algorithm (EHOA) recently adapted the Hiking Optimization Algorithm to feature selection using chaotic initialization, an adaptive sweep factor, inertia-weighted velocity, and an S-shaped binary transfer function \cite{hegazy2026ehoa}. Its reported results emphasize predictive performance, reduction, and post-hoc interpretation. However, the standard wrapper objective remains centered on mean validation accuracy. It does not explicitly penalize dispersion across plausible validation environments, and the global leader is a single stochastic mask.
+
+This study asks a deliberately narrower question: \emph{can perturbation risk and uncertainty-selective population consensus be embedded directly in EHOA without using the outer test set?} The resulting method, \method, contributes:
+\begin{enumerate}[leftmargin=*,nosep]
+  \item a perturbation-risk objective combining a pessimistic balanced-accuracy score, subset size, and within-subset redundancy;
+  \item an entropy-gated elite-consensus force that vanishes when elite masks disagree on a feature;
+  \item an exponential moving archive and near-optimal consensus decoding rule;
+  \item a paired, leakage-safe implementation with a risk-only ablation and exact reproducibility artifacts.
+\end{enumerate}
+
+The contribution is methodological and computational rather than clinical. The experiments are intentionally reported as exploratory: the observed mean improvement is small and non-significant, and stability gains are dataset-dependent.
+
+\section{Related Work and Novelty Boundary}
+EHOA extends a continuous swarm search to binary feature masks and uses 5-nearest neighbors (5-NN) inside a sparsity-aware objective \cite{hegazy2026ehoa,cover1967knn}. It is a strong starting point because it exposes both a population of candidate masks and a continuous state that can accept a consensus force.
+
+Feature-selection stability is not new. Stability selection combines subsampling with a base selector and offers error-control results under specific assumptions \cite{meinshausen2010stability}. Nogueira et al. formalized desirable properties of stability measures and showed why raw overlap statistics require care \cite{nogueira2018stability}. Perturbation ensembles have also been studied in high-dimensional genomic selection; importantly, they are not automatically beneficial and depend on the underlying selector \cite{pes2017ensemble}. Risk-aware model selection and lower performance bounds are likewise established topics \cite{rink2025bounds}.
+
+Accordingly, this paper does \emph{not} claim to invent perturbation, selection frequency, entropy, or pessimistic scoring. The claimed novelty is the specific feedback loop in Fig.~\ref{fig:overview}: elite EHOA masks define feature-wise Bernoulli uncertainty; that uncertainty gates both continuous guidance and binary repair; and the same memory decodes a near-optimal final subset. Searches using combinations of ``Hiking optimization'', ``feature selection'', ``elite consensus'', ``perturbation risk'', and ``entropy-gated'' did not identify this exact mechanism as of July 22, 2026. This is evidence of differentiation, not a guarantee of worldwide novelty or patentability.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/method_overview.png}
+  \caption{Overview of \method. Perturbations are generated only inside validation folds. The outer hold-out set remains untouched until final evaluation.}
+  \label{fig:overview}
+\end{figure*}
+
+\section{Method}
+\subsection{Binary EHOA background}
+Let $d$ be the number of features and $x_i^t\in[-6,6]^d$ the continuous position of hiker $i$ at iteration $t$. A binary mask $m_i^t$ is sampled using
+\begin{equation}
+  P(m_{ij}^t=1)=\sigma(x_{ij}^t)=\frac{1}{1+\exp(-x_{ij}^t)}.
+\end{equation}
+The EHOA velocity contains inertia, personal, and global-leader terms. In compact notation,
+\begin{equation}
+v_i^{t+1}=w_t v_i^t+SF_t\left[c_1r_1(p_i-x_i^t)+c_2r_2(g-x_i^t)\right],
+\label{eq:ehoa}
+\end{equation}
+where $p_i$ and $g$ denote personal and global best positions, while $w_t$ and $SF_t$ decrease linearly.
+
+\subsection{Perturbation-risk objective}
+All preprocessing is fitted separately inside each training fold. For a candidate mask $m$, a 5-NN model is fitted on the selected standardized columns. Its balanced accuracy is evaluated on a clean validation fold plus two deterministic views: additive Gaussian noise with standard deviation $0.10$ in standardized units, and 5\% missing-at-random entries replaced by the training mean (zero after scaling).
+
+Let $b_1,\dots,b_K$ be balanced accuracies across folds and environments. The pessimistic score is
+\begin{equation}
+  R(m)=\max\left(0,\bar b(m)-\rho s_b(m)\right), \qquad \rho=0.5.
+\end{equation}
+This is an optimization surrogate, not a formal confidence bound. For selected set $S$, redundancy is the average absolute training-only Pearson correlation,
+\begin{equation}
+ C(S)=\frac{1}{|S|(|S|-1)}\sum_{j\ne k\in S}|\mathrm{corr}(X_j,X_k)|,
+\end{equation}
+with $C(S)=0$ for a singleton. The minimized objective is
+\begin{equation}
+ F(m)=0.95[1-R(m)]+0.03\frac{|S|}{d}+0.02C(S).
+ \label{eq:fitness}
+\end{equation}
+\riskmethod{} uses Eq.~\ref{eq:fitness} without the proposed consensus mechanism and therefore isolates the objective's contribution.
+
+\subsection{Entropy-gated elite consensus}
+At each iteration, the best 25\% of current masks form the elite set $\mathcal E_t$. For feature $j$, their selection frequency is
+\begin{equation}
+ \pi_j^t=\frac{1}{|\mathcal E_t|}\sum_{m\in\mathcal E_t}m_j.
+\end{equation}
+We quantify disagreement by normalized binary entropy
+\begin{equation}
+ H_2(\pi)=-\pi\log_2\pi-(1-\pi)\log_2(1-\pi),
+\end{equation}
+and define confidence $q_j^t=1-H_2(\pi_j^t)$. Thus $q=0$ at maximal disagreement and approaches one at unanimity. The consensus position is the clipped logit $z_j^t=\mathrm{logit}(\pi_j^t)$.
+
+For \method, Eq.~\ref{eq:ehoa} receives an additional force:
+\begin{equation}
+ v_i^{t+1}\leftarrow v_i^{t+1}+c_3\frac{t}{T}r_3\odot q^t\odot(z^t-x_i^t),
+ \label{eq:consensus}
+\end{equation}
+where $c_3=1.25$. Guidance grows over time, but a disputed feature is not forced. An exponential moving memory $a^t=0.75a^{t-1}+0.25\pi^t$ also drives binary repair with probability $0.5(t/T)[1-H_2(a_j^t)]$. The final archive mask $\mathbb{1}[a^T\ge0.5]$ is preferred only if its fitness is within 0.003 of the best stochastic mask.
+
+\subsection{Complexity}
+Let $N$ be population size, $T$ iterations, $K$ the number of fold-environment evaluations, and $\mathcal C_{5NN}$ the cost of one 5-NN fit/prediction. The dominant cost is $O(NTK\mathcal C_{5NN})$, reduced in practice by exact mask caching. Consensus computation is $O(Nd)$ per iteration and is negligible relative to wrapper evaluation. The method intentionally trades compute for direct robustness evidence.
+
+\section{Experimental Protocol}
+\subsection{Datasets and baselines}
+Experiments use scikit-learn \cite{pedregosa2011scikit} datasets and a deterministic synthetic benchmark:
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Dataset & Samples & Features & Classes\\
+\midrule
+Breast Cancer Wisconsin & 569 & 30 & 2\\
+Wine & 178 & 13 & 3\\
+Digits (non-constant pixels) & 1797 & 61 & 10\\
+Synthetic-HD & 500 & 200 & 2\\
+\bottomrule
+\end{tabular}
+\caption{Benchmark characteristics.}
+\label{tab:data}
+\end{table}
+
+The synthetic dataset contains 20 informative and 30 redundant features among 200 variables. Baselines are: all features; a mutual-information filter retaining half the variables; binary EHOA with a clean 0.99-error/0.01-size objective; and \riskmethod{} as the ablation.
+
+\subsection{Leakage control and metrics}
+For each seed 42--46, 25\% of observations are held out with stratification. Median imputation and standardization are fitted on training data only. Search uses three stratified folds, 10 hikers, 10 iterations, and one noise/missingness pair per fold. All methods share the same outer split for a seed. Final 5-NN performance is measured once on the clean hold-out and on ten deterministic perturbed views. We report balanced accuracy (BA), macro F1, feature count, reduction, runtime, and mean pairwise Jaccard overlap across the five masks. The paired primary comparison uses a two-sided Wilcoxon signed-rank test over 20 dataset-seed pairs.
+
+\section{Results}
+\input{generated_results.tex}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.96\textwidth]{../results/main_comparison.png}
+  \caption{Perturbed held-out balanced accuracy and cross-run Jaccard stability. All-feature stability is trivially one and should not be interpreted as successful selection.}
+  \label{fig:main-results}
+\end{figure*}
+
+\subsection{Predictive robustness}
+Across all 20 paired runs, \method{} achieved mean perturbed BA 0.9018 versus 0.8989 for EHOA, a difference of 0.0029. The Wilcoxon statistic was 82 with $p=0.409$; therefore the experiment does not reject equal performance. Dataset means were higher for \method{} on Breast Cancer (0.950 versus 0.940), Wine (0.946 versus 0.945), and Synthetic-HD (0.744 versus 0.740), but lower on Digits (0.967 versus 0.971).
+
+The all-feature and mutual-information baselines remained strong. Mutual information was best on Wine and Digits, illustrating the no-free-lunch principle \cite{wolpert1997nfl}: a more complex wrapper is not automatically preferable. On Synthetic-HD, \riskmethod{} produced the best selected-subset perturbed BA (0.768) and exceeded EHOA by 2.8 points, while \method{} reached 0.744. This ablation suggests that the risk objective is useful in this regime but consensus can over-constrain a limited search budget.
+
+\subsection{Reduction, stability, and compute}
+\method{} removed 49.3\%, 44.6\%, 43.6\%, and 49.6\% of features on Breast Cancer, Wine, Digits, and Synthetic-HD, respectively. These are meaningful reductions but not uniformly smaller than the alternatives.
+
+Mean Jaccard stability for \method{} was 0.346, 0.486, 0.447, and 0.407. Relative to EHOA, stability increased only on Synthetic-HD (0.407 versus 0.341) and decreased on the other datasets. This finding is not contradictory to the algorithm: entropy gating stabilizes agreement \emph{within a run}, whereas the reported Jaccard measure changes both data splits and random seeds. More runs and a decomposition of data versus algorithmic instability are required \cite{nogueira2018stability}.
+
+The additional environments increased runtime. Mean \method{} search time ranged from 3.7 seconds on Wine to 14.4 seconds on Digits, compared with 2.2--7.8 seconds for EHOA. This roughly two-fold cost is the main practical limitation of the current implementation.
+
+\section{Threats to Validity and Limitations}
+The study is deliberately small: four datasets, five seeds, one classifier, and a modest search budget. Dataset-seed pairs are correlated and do not replace an independent external cohort. Hyperparameters were fixed rather than nested-tuned. Gaussian noise and random missingness are generic stressors, not domain-specific measurement models. Pearson redundancy captures only linear dependence. Jaccard overlap is easy to interpret but can be influenced by subset cardinality; a larger study should additionally report the Nogueira estimator and uncertainty intervals.
+
+The pessimistic score $\bar b-\rho s_b$ is a risk-sensitive heuristic, not a statistically valid post-selection lower confidence bound. Formal bounds require dedicated inference such as bootstrap-based procedures \cite{rink2025bounds}. The novelty search was targeted rather than systematic-review grade. Finally, no result supports clinical use.
+
+\section{Reproducibility, Ethics, and Licensing}
+The public repository contains the implementation, tests, exact selected masks, run-level CSV files, generated LaTeX table, figures, environment metadata, and this manuscript. Random generators are seeded and perturbations are precomputed per fold, so a candidate mask receives the same environments. The outer hold-out is never used by the search. Source code is released under the MIT License with copyright held by Amirreza Ghaffarian. The manuscript and original figures are licensed CC BY 4.0. Public benchmark data and synthetic data were used; no human participants, private clinical records, or protected attributes were involved.
+
+\section{Conclusion}
+This paper introduced \method, a concrete EHOA extension that couples perturbation-risk fitness with feature-wise, entropy-gated elite consensus. The implementation is complete and directly testable against a risk-only ablation. In the present experiment, \method{} modestly improved mean perturbed BA over EHOA but did not establish statistical superiority or consistent cross-run stability. The stronger Synthetic-HD result of \riskmethod{} indicates that risk-aware evaluation may be the more reliable contribution under a small budget, whereas consensus needs adaptive strength or larger populations. Future work should test domain-specific perturbations, cardinality-adjusted stability, multi-classifier objectives, adaptive perturbation budgets, and substantially broader benchmarks.
+
+\section*{Declarations}
+\textbf{Conflict of interest:} The author declares no competing interests.\\
+\textbf{Funding:} No external funding was received.\\
+\textbf{Data availability:} All datasets are programmatically available from scikit-learn or generated deterministically by the repository.\\
+\textbf{Code availability:} \url{https://github.com/Amirgh23/pc-ehoa-feature-selection}.\\
+\textbf{Author contributions:} Amirreza Ghaffarian: conceptualization, methodology, software, validation, analysis, visualization, writing, and artifact release.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\appendix
+\section{Reproduction Parameters}
+The exact command used for the reported study is:
+\begin{verbatim}
+python run_experiments.py --profile paper \
+  --hikers 10 --iterations 10 --folds 3 --runs 5
+\end{verbatim}
+The objective weights are $(0.95,0.03,0.02)$ for risk error, subset ratio, and redundancy. Risk aversion is $\rho=0.5$; noise standard deviation is 0.10 after scaling; missingness is 5\%; consensus strength is 1.25; and the elite fraction is 0.25.
+
+\section{Algorithm Summary}
+For each outer training split: (1) precompute leakage-safe folds and perturbation views; (2) initialize EHOA positions with a Tent map; (3) evaluate masks with Eq.~\ref{eq:fitness}; (4) compute elite selection probabilities and entropy confidence; (5) update velocities with Eq.~\ref{eq:consensus}; (6) apply confidence-gated binary repair; (7) update personal/global optima and the moving archive; and (8) decode the archive only within the 0.003 near-optimal band. The selected mask is then evaluated on the untouched hold-out.
+
+\end{document}

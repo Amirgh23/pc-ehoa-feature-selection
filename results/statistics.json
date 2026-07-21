@@ -1,0 +1,11 @@
+{
+  "test": "paired two-sided Wilcoxon signed-rank",
+  "metric": "held-out perturbed balanced accuracy",
+  "pairs": 20,
+  "pc_ehoa_mean": 0.9017693062306382,
+  "ehoa_mean": 0.8988971105829497,
+  "mean_difference": 0.0028721956476881693,
+  "statistic": 82.0,
+  "p_value": 0.40909767150878906,
+  "interpretation": "Exploratory; dataset-seed pairs are not a substitute for an external clinical validation cohort."
+}
