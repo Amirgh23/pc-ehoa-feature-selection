@@ -84,3 +84,9 @@ Independent Researcher, Mashhad, Iran<br>
 ## Citation
 
 See [`CITATION.cff`](CITATION.cff) and the BibTeX entry in the manuscript directory. This repository is a research artifact and has no DOI unless one is later issued by an archive or publisher.
+
+---
+
+## فارسی
+
+این مخزن شامل کد و مستندات پروژهٔ **pc-ehoa-feature-selection** است. برای نصب، اجرا و جزئیات فنی، دستورهای بخش انگلیسی را دنبال کنید.
